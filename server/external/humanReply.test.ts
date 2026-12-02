@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ addMessage: vi.fn(async () => undefined) }));
 vi.mock("./agentRepository", () => ({ addIndependentConversationMessage: mocks.addMessage }));
 
+import { encryptBusinessToken } from "../metaEmbeddedSignup";
 import { reactivateIndependentConversation, sendIndependentHumanReply, WHATSAPP_REPLY_WINDOW_MS } from "./humanReply";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
@@ -23,6 +24,24 @@ describe("sendIndependentHumanReply", () => {
     expect(send).toHaveBeenCalledWith({ phoneNumberId: "1290489297477772", to: "962792314613", body: input.message });
     expect(mocks.addMessage).toHaveBeenCalledWith(pool, 85, "human", input.message);
     expect(query.mock.calls.some(([sql]) => /set status = 'escalated'/.test(String(sql)))).toBe(true);
+  });
+
+  it("sends with the customer's own token when they connected through Meta, and with the platform token otherwise", async () => {
+    process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY = "unit-test-encryption-key";
+    const token = `EAAG${"c".repeat(40)}`;
+    const query = vi.fn(async (sql: string) => {
+      if (/select c\.channel/.test(sql)) return { rows: [context({ status: "active" })] };
+      if (/whatsapp_embedded_credentials/.test(sql)) return { rows: [{ encryptedBusinessToken: encryptBusinessToken(token) }] };
+      return { rows: [] };
+    });
+    const send = vi.fn(async () => ({}));
+    await sendIndependentHumanReply({ query } as never, input, send, () => NOW);
+    expect(send).toHaveBeenCalledWith({ phoneNumberId: "1290489297477772", to: "962792314613", body: input.message, accessToken: token });
+
+    const manual = vi.fn(async () => ({}));
+    await sendIndependentHumanReply(poolWith(context({ status: "active" })).pool, input, manual, () => NOW);
+    delete process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY;
+    expect(manual.mock.calls[0][0]).not.toHaveProperty("accessToken");
   });
 
   it("refuses a closed conversation, other channels, a missing phone or missing integration without sending", async () => {

@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import { sendWhatsAppText } from "../whatsappService";
 import { addIndependentConversationMessage } from "./agentRepository";
+import { getIndependentBusinessTokenForPhoneNumberId } from "./whatsappCredentials";
 
 /**
  * A team member answers a customer from the platform inbox.
@@ -59,7 +60,9 @@ export async function sendIndependentHumanReply(
   }
 
   try {
-    await send({ phoneNumberId: context.phoneNumberId, to: context.customerPhone, body: input.message });
+    // The customer's own token when they connected through Meta; otherwise the platform token, as before.
+    const customerToken = await getIndependentBusinessTokenForPhoneNumberId(pool, context.phoneNumberId);
+    await send({ phoneNumberId: context.phoneNumberId, to: context.customerPhone, body: input.message, ...(customerToken ? { accessToken: customerToken } : {}) });
   } catch (error) {
     console.error("[Human reply] WhatsApp send failed", error instanceof Error ? error.message : "unknown");
     return fail(502, "send_failed", "تعذر إرسال الرد عبر واتساب. لم يُحفظ الرد، حاول مرة أخرى.");

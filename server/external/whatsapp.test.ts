@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import express from "express";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getAgent: vi.fn(),
@@ -20,10 +20,12 @@ vi.mock("./postgres", () => ({ getIndependentPostgresPool: mocks.getPool }));
 vi.mock("../_core/voiceTranscription", () => ({ transcribeAudio: mocks.transcribe }));
 vi.mock("../whatsappService", async importActual => ({ ...(await importActual<typeof import("../whatsappService")>()), fetchWhatsAppMediaUrl: mocks.fetchMedia }));
 
+import { encryptBusinessToken } from "../metaEmbeddedSignup";
 import { processIndependentWhatsAppMessage, registerIndependentWhatsAppRoutes } from "./whatsapp";
 
-function fakePool(options: { integration?: unknown; conversation?: { id: number; status: string } } = {}) {
+function fakePool(options: { integration?: unknown; conversation?: { id: number; status: string }; customerToken?: string } = {}) {
   const query = vi.fn(async (sql: string) => {
+    if (sql.includes("whatsapp_embedded_credentials")) return { rows: options.customerToken ? [{ encryptedBusinessToken: encryptBusinessToken(options.customerToken) }] : [] };
     if (sql.includes("from public.channel_integrations")) return { rows: options.integration ? [options.integration] : [] };
     if (sql.includes("select id, status from public.conversations")) return { rows: options.conversation ? [options.conversation] : [] };
     if (sql.includes("insert into public.conversations")) return { rows: [{ id: 50, status: "active" }] };
@@ -158,6 +160,54 @@ describe("processIndependentWhatsAppMessage", () => {
     expect(result.reply).toContain("كتابةً");
     expect(mocks.reply).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("customers who connected their own number through Meta", () => {
+  const CUSTOMER_TOKEN = `EAAG${"c".repeat(40)}`;
+  beforeEach(() => { process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY = "unit-test-encryption-key"; });
+  afterEach(() => { delete process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY; });
+
+  it("replies with the customer's own token, not the platform token", async () => {
+    const send = vi.fn(async () => ({}));
+    await processIndependentWhatsAppMessage(message() as any, { getPool: () => fakePool({ integration, customerToken: CUSTOMER_TOKEN }), send } as any);
+    expect(send).toHaveBeenCalledWith({ phoneNumberId: "111222333", to: "96279000000", body: "أهلاً بك", accessToken: CUSTOMER_TOKEN });
+  });
+
+  it("acknowledges a request for a human with the customer's own token", async () => {
+    mocks.getAgent.mockResolvedValue({ id: 2, status: "active", name: "Neon", language: "ar", capabilitiesJson: {} });
+    const send = vi.fn(async () => ({}));
+    await processIndependentWhatsAppMessage(message({ content: "أريد التحدث مع موظف" }) as any, { getPool: () => fakePool({ integration, customerToken: CUSTOMER_TOKEN }), send, notifyEscalation: vi.fn(async () => true) } as any);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ accessToken: CUSTOMER_TOKEN }));
+  });
+
+  it("fetches and transcribes a voice message with the customer's own token", async () => {
+    mocks.transcribe.mockResolvedValue({ text: "أحتاج عرض سعر" });
+    await processIndependentWhatsAppMessage(message({ content: "[رسالة صوتية قيد التفريغ]", audioMediaId: "media-9" }) as any, { getPool: () => fakePool({ integration, customerToken: CUSTOMER_TOKEN }), send: vi.fn(async () => ({})) } as any);
+    expect(mocks.fetchMedia).toHaveBeenCalledWith({ mediaId: "media-9", accessToken: CUSTOMER_TOKEN });
+    expect(mocks.transcribe).toHaveBeenCalledWith(expect.objectContaining({ authorizationHeader: `Bearer ${CUSTOMER_TOKEN}` }));
+  });
+
+  it("keeps the platform token for a number that was linked by hand", async () => {
+    process.env.WHATSAPP_ACCESS_TOKEN = "platform-token";
+    mocks.transcribe.mockResolvedValue({ text: "أحتاج عرض سعر" });
+    const send = vi.fn(async () => ({}));
+    await processIndependentWhatsAppMessage(message({ content: "[رسالة صوتية قيد التفريغ]", audioMediaId: "media-10" }) as any, { getPool: () => fakePool({ integration }), send } as any);
+    delete process.env.WHATSAPP_ACCESS_TOKEN;
+    expect(send.mock.calls[0][0]).not.toHaveProperty("accessToken");
+    expect(mocks.fetchMedia).toHaveBeenCalledWith({ mediaId: "media-10" });
+    expect(mocks.transcribe).toHaveBeenCalledWith(expect.objectContaining({ authorizationHeader: "Bearer platform-token" }));
+  });
+
+  it("falls back to the platform token instead of dropping the customer's message when the credential cannot be read", async () => {
+    process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY = "a-different-key-than-the-one-used-to-encrypt";
+    const pool = fakePool({ integration });
+    const original = pool.query.getMockImplementation()!;
+    pool.query.mockImplementation(async (sql: string) => sql.includes("whatsapp_embedded_credentials") ? { rows: [{ encryptedBusinessToken: "v1.bad.bad.bad" }] } : original(sql));
+    const send = vi.fn(async () => ({}));
+    const result = await processIndependentWhatsAppMessage(message() as any, { getPool: () => pool, send } as any);
+    expect(result).toMatchObject({ accepted: true, reply: "أهلاً بك" });
+    expect(send.mock.calls[0][0]).not.toHaveProperty("accessToken");
   });
 });
 
