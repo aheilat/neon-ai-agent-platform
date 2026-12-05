@@ -9,10 +9,11 @@ import { normalizeEscalationText } from "./escalationDetection";
  *
  * - The routing table lives in the reception agent's `capabilitiesJson.routing.specialists`.
  *   An agent without it behaves exactly as before.
- * - The intent comes from fixed keywords (Arabic and English) first. Only when a message points at
- *   more than one specialist is the AI asked to choose, so ordinary messages cost no extra AI call.
+ * - The intent comes from fixed keywords (Arabic and English) first. The AI is asked to choose only when
+ *   a message points at more than one specialist, or when it has no keyword but is long enough to be a
+ *   new request (MIN_WORDS_FOR_AI). Greetings and short follow-ups cost no extra AI call.
  * - A follow-up with no clear intent ("كم السعر؟") stays with the current specialist; the conversation
- *   remembers it in `conversations."activeAgentId"`.
+ *   remembers it in `conversations."activeAgentId"`. The same happens when the AI cannot decide.
  * - Escalation to a human is decided before this runs and always wins.
  */
 
@@ -80,11 +81,31 @@ export function detectRoles(message: string, available: SpecialistRole[]): Speci
 
 type Complete = (request: { system: string; messages: Array<{ role: "user"; content: string }>; maxTokens: number; timeoutMs: number }) => Promise<string>;
 
-/** Asked only when a message matches several specialists. Returns undefined on any doubt. */
+const ROLE_HINTS: Record<SpecialistRole, string> = {
+  sales: "wants to buy, subscribe, get pricing, a quote, a demo or a plan",
+  support: "has a problem, or needs help using, setting up or logging in to the product",
+  orders: "asks about an order, shipment, invoice, refund or cancellation",
+};
+
+/** A message with no keyword is only worth an AI call when it is long enough to be a new request, not "ok" or an email address. */
+export const MIN_WORDS_FOR_AI = 4;
+const MAX_CHARS_FOR_AI = 1_000;
+
+export function isWorthAiClassification(message: string) {
+  if (typeof message !== "string" || message.length > MAX_CHARS_FOR_AI) return false;
+  return message.trim().split(/\s+/).filter(Boolean).length >= MIN_WORDS_FOR_AI;
+}
+
+/** Asked when a message matches several specialists, or is a long message with no keyword. Returns undefined on any doubt. */
 export async function classifyWithAi(message: string, candidates: SpecialistRole[], complete: Complete = completeWithIndependentClaude): Promise<SpecialistRole | undefined> {
   try {
     const answer = await complete({
-      system: `Classify the customer's message into exactly one of: ${candidates.join(", ")}, none. Answer with that single word only.`,
+      system: [
+        `Classify the customer's message into exactly one of: ${candidates.join(", ")}, none.`,
+        ...candidates.map(role => `- ${role}: ${ROLE_HINTS[role]}`),
+        "- none: a greeting, thanks, a short follow-up, or anything unclear.",
+        "Answer with that single word only.",
+      ].join("\n"),
       messages: [{ role: "user", content: message.slice(0, 1_000) }],
       maxTokens: 10,
       timeoutMs: 8_000,
@@ -121,8 +142,18 @@ export async function routeIndependentConversation(
     const specialists = configured.filter(item => names.has(item.agentId));
     if (!specialists.length) return reception;
 
-    const roles = detectRoles(input.message, specialists.map(item => item.role));
-    const role = roles.length === 1 ? roles[0] : roles.length > 1 ? await (input.classify ?? classifyWithAi)(input.message, roles) : undefined;
+    const classify = input.classify ?? classifyWithAi;
+    const available = specialists.map(item => item.role);
+    const roles = detectRoles(input.message, available);
+    // No keyword used to mean "stay with whoever answered last", so a new topic phrased without a keyword
+    // ("I want a new agent for my office") was answered by the previous specialist. Long messages are now classified.
+    const role = roles.length === 1
+      ? roles[0]
+      : roles.length > 1
+        ? await classify(input.message, roles)
+        : isWorthAiClassification(input.message)
+          ? await classify(input.message, available)
+          : undefined;
 
     const current = await pool.query<{ activeAgentId: number | null }>(`select "activeAgentId" from public.conversations where id = $1`, [input.conversationId]);
     const activeId = current.rows[0]?.activeAgentId ?? null;

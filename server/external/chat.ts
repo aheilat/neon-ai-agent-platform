@@ -21,7 +21,21 @@ const defaultDependencies: IndependentChatDependencies = {
   complete: completeWithIndependentClaude,
 };
 
-function systemPrompt(agent: IndependentAgent, knowledge: IndependentKnowledgeItem[]) {
+/**
+ * The prompt below is written in Arabic, so without an explicit rule the model answers in Arabic
+ * whatever language the customer used. "ar" / "en" are fixed by the agent's setting; any other value
+ * (the default is "bilingual") follows the customer's latest message.
+ */
+export function replyLanguageInstruction(language: string | null | undefined, message: string) {
+  if (language === "ar") return "LANGUAGE REQUIREMENT: Always answer in Arabic, even if the customer writes in another language. Do not add a translation unless asked.";
+  if (language === "en") return "LANGUAGE REQUIREMENT: Always answer in English, even if the customer writes in another language. Do not add a translation unless asked.";
+  if (/[؀-ۿ]/.test(message)) {
+    return "LANGUAGE REQUIREMENT: The customer's latest message is in Arabic. Answer entirely in Arabic, even if the knowledge base is in English. Do not add a translation unless asked.";
+  }
+  return "LANGUAGE REQUIREMENT: The customer's latest message is not in Arabic. Answer in the language of that message (English if it is unclear), even if the knowledge base is in Arabic. If it is Arabic written in Latin letters (Arabizi), answer in Arabic script. Do not add a translation unless asked.";
+}
+
+function systemPrompt(agent: IndependentAgent, knowledge: IndependentKnowledgeItem[], message: string) {
   const knowledgeContext = knowledge.length
     ? knowledge.map(item => `- ${item.title}: ${item.content}`).join("\n")
     : "لا توجد معلومات معرفة معتمدة بعد. اطلب تفاصيل إضافية أو حوّل العميل إلى الفريق عند الحاجة.";
@@ -32,6 +46,7 @@ function systemPrompt(agent: IndependentAgent, knowledge: IndependentKnowledgeIt
     "إذا لم تتوفر إجابة موثوقة، اشرح ذلك بإيجاز واقترح التواصل مع الفريق.",
     "قاعدة المعرفة المعتمدة:",
     knowledgeContext,
+    replyLanguageInstruction(agent.language, message),
   ].join("\n\n");
 }
 
@@ -49,7 +64,7 @@ export async function generateIndependentAgentReplyForTenant(
   let reply: string;
   try {
     reply = await dependencies.complete({
-      system: systemPrompt(agent, knowledge),
+      system: systemPrompt(agent, knowledge, input.message),
       messages: [...history, { role: "user", content: input.message }],
       maxTokens: 800,
     });

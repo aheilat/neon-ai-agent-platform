@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ addMessage: vi.fn(async () => undefined) }));
 vi.mock("./agentRepository", () => ({ addIndependentConversationMessage: mocks.addMessage }));
 vi.mock("./claude", () => ({ completeWithIndependentClaude: vi.fn() }));
 
-import { classifyWithAi, detectRoles, parseRoutingConfig, routeIndependentConversation, saveRoutingConfig } from "./router";
+import { classifyWithAi, detectRoles, isWorthAiClassification, parseRoutingConfig, routeIndependentConversation, saveRoutingConfig } from "./router";
 
 const ALL = ["sales", "support", "orders"] as const;
 const reception = { id: 2, tenantId: 7, capabilitiesJson: { routing: { specialists: [{ role: "sales", agentId: 11 }, { role: "support", agentId: 12 }, { role: "orders", agentId: 13 }] } } };
@@ -131,6 +131,74 @@ describe("routeIndependentConversation", () => {
   it("returns to the reception agent on a database failure", async () => {
     const pool = { query: vi.fn(async () => { throw new Error("db down"); }) } as never;
     expect(await routeIndependentConversation(pool, { agent: reception, conversationId: 85, message: "كم السعر" })).toEqual({ agentId: 2, switched: false });
+  });
+});
+
+describe("classifyWithAi prompt", () => {
+  it("describes only the candidate roles so the model can place a new request", async () => {
+    const complete = vi.fn(async (_request: { system: string }) => "sales");
+    await classifyWithAi("x", ["sales", "support"], complete as never);
+    const system = complete.mock.calls[0][0].system;
+    expect(system).toContain("sales: wants to buy");
+    expect(system).toContain("support: has a problem");
+    expect(system).not.toContain("orders:");
+    expect(system).toContain("none:");
+  });
+});
+
+describe("isWorthAiClassification", () => {
+  it("accepts a real request and rejects short replies, empty and oversized text", () => {
+    expect(isWorthAiClassification("I want something for my real estate office")).toBe(true);
+    expect(isWorthAiClassification("one two three four")).toBe(true);
+    expect(isWorthAiClassification("one two three")).toBe(false);
+    expect(isWorthAiClassification("name@example.com")).toBe(false);
+    expect(isWorthAiClassification("   ")).toBe(false);
+    expect(isWorthAiClassification("word ".repeat(300))).toBe(false);
+    expect(isWorthAiClassification(undefined as never)).toBe(false);
+  });
+});
+
+describe("routing a message with no keyword", () => {
+  const newRequest = "I want something for my real estate office";
+  const route = (pool: never, message: string, classify: never, agent: typeof reception = reception) =>
+    routeIndependentConversation(pool, { agent, conversationId: 85, message, classify });
+
+  it("really has no keyword, so only the AI can place it", () => {
+    expect(detectRoles(newRequest, [...ALL])).toEqual([]);
+  });
+
+  it("asks the AI for a long message with no keyword and follows its answer", async () => {
+    const classify = vi.fn(async () => "sales" as const);
+    expect(await route(fakePool().pool, newRequest, classify as never)).toEqual({ agentId: 11, switched: true });
+    expect(classify).toHaveBeenCalledWith(newRequest, ["sales", "support", "orders"]);
+  });
+
+  it("moves away from the previous specialist when the AI sees a new topic", async () => {
+    const classify = vi.fn(async () => "sales" as const);
+    expect(await route(fakePool({ active: 12 }).pool, newRequest, classify as never)).toEqual({ agentId: 11, switched: true });
+  });
+
+  it("stays with the current specialist, writing nothing, when the AI cannot decide", async () => {
+    mocks.addMessage.mockClear();
+    const { pool, query } = fakePool({ active: 12 });
+    expect(await route(pool, newRequest, vi.fn(async () => undefined) as never)).toEqual({ agentId: 12, switched: false });
+    expect(query.mock.calls.some(([sql]) => /update public\.conversations/.test(String(sql)))).toBe(false);
+    expect(mocks.addMessage).not.toHaveBeenCalled();
+  });
+
+  it("never asks the AI for a greeting, thanks, an email address or a short follow-up", async () => {
+    const classify = vi.fn(async () => "sales" as const);
+    for (const message of ["مرحبا", "yes please", "thanks a lot", "name@example.com", "طيب كم؟"]) {
+      expect(await route(fakePool({ active: 12 }).pool, message, classify as never)).toEqual({ agentId: 12, switched: false });
+    }
+    expect(classify).not.toHaveBeenCalled();
+  });
+
+  it("offers the AI only the specialists that are configured", async () => {
+    const supportOnly = { id: 2, tenantId: 7, capabilitiesJson: { routing: { specialists: [{ role: "support", agentId: 12 }] } } };
+    const classify = vi.fn(async () => undefined);
+    await route(fakePool().pool, newRequest, classify as never, supportOnly as never);
+    expect(classify).toHaveBeenCalledWith(newRequest, ["support"]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { generateIndependentAgentReply } from "./chat";
+import { generateIndependentAgentReply, replyLanguageInstruction } from "./chat";
 
 const user = { id: 5, openId: "neon-user", supabaseUserId: "id", email: null, name: "Neon", role: "admin" as const };
 const workspace = { id: 9, ownerId: 5, name: "Neon Workspace", slug: "neon-5" };
@@ -57,5 +57,48 @@ describe("independent agent chat", () => {
 
     expect(result).toEqual({ kind: "not-found" });
     expect(deps.complete).not.toHaveBeenCalled();
+  });
+
+  async function systemFor(language: string, message: string) {
+    const deps = dependencies({ getAgent: vi.fn().mockResolvedValue({ ...agent, language }) });
+    await generateIndependentAgentReply("Bearer token", { agentId: 11, message }, deps);
+    return (deps as unknown as { complete: { mock: { calls: Array<[{ system: string }]> } } }).complete.mock.calls[0][0].system;
+  }
+
+  it("answers an English customer in English when the agent is bilingual", async () => {
+    const system = await systemFor("bilingual", "hi i want new agent to serve an office agent for real estate");
+    expect(system).toContain("not in Arabic");
+    expect(system).not.toContain("Always answer in Arabic");
+  });
+
+  it("answers an Arabic customer in Arabic when the agent is bilingual", async () => {
+    const system = await systemFor("bilingual", "بدي وكيل جديد لمكتب عقارات");
+    expect(system).toContain("latest message is in Arabic");
+  });
+
+  it("honours a fixed language setting whatever the customer writes", async () => {
+    expect(await systemFor("ar", "hello there")).toContain("Always answer in Arabic");
+    expect(await systemFor("en", "مرحبا")).toContain("Always answer in English");
+  });
+
+  it("keeps the language rule last so it is the freshest instruction", async () => {
+    const system = await systemFor("bilingual", "hello");
+    expect(system.trim().split("\n\n").pop()).toMatch(/^LANGUAGE REQUIREMENT/);
+  });
+});
+
+describe("replyLanguageInstruction", () => {
+  it("does not mistake digits or product names in an English message for Arabic", () => {
+    expect(replyLanguageInstruction("bilingual", "I need 5 agents for 7 branches")).toContain("not in Arabic");
+    expect(replyLanguageInstruction(undefined, "Do you support WhatsApp?")).toContain("not in Arabic");
+  });
+
+  it("treats an unset or unknown language like bilingual", () => {
+    expect(replyLanguageInstruction(null, "مرحبا")).toContain("latest message is in Arabic");
+    expect(replyLanguageInstruction("fr", "hello")).toContain("not in Arabic");
+  });
+
+  it("follows Arabic when the message mixes Arabic and English", () => {
+    expect(replyLanguageInstruction("bilingual", "بدي agent لمكتبي")).toContain("latest message is in Arabic");
   });
 });
