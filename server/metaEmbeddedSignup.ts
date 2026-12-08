@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-const GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || "v26.0";
+export const GRAPH_API_VERSION = process.env.META_GRAPH_API_VERSION || "v26.0";
 const TOKEN_PREFIX = "v1";
 
 type MetaTokenResponse = { access_token?: string; token_type?: string; error?: { message?: string } };
@@ -24,8 +24,13 @@ function getMetaAppId() {
   return process.env.META_APP_ID || process.env.VITE_META_APP_ID || "";
 }
 
+/** The independent deployment sets a dedicated key; the managed deployment keeps using JWT_SECRET exactly as before. */
+export function hasCredentialEncryptionKey() {
+  return Boolean(process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY || process.env.JWT_SECRET);
+}
+
 function getEncryptionKey() {
-  const source = process.env.JWT_SECRET;
+  const source = process.env.WHATSAPP_CREDENTIAL_ENCRYPTION_KEY || process.env.JWT_SECRET;
   if (!source) throw new Error("Server encryption key is not configured");
   return createHash("sha256").update(`neon:whatsapp-embedded:${source}`).digest();
 }

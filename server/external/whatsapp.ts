@@ -17,6 +17,8 @@ import { captureLeadFromWhatsAppConversation } from "./leadCapture";
 import { getIndependentPostgresPool } from "./postgres";
 import { routeIndependentConversation } from "./router";
 import { resolveIndependentWorkspaceSession } from "./runtime";
+import { getIndependentBusinessTokenForPhoneNumberId } from "./whatsappCredentials";
+import { registerIndependentEmbeddedWhatsAppRoutes } from "./whatsappEmbeddedRoutes";
 
 /**
  * WhatsApp Cloud API support for the independent (Supabase) runtime.
@@ -83,11 +85,12 @@ async function loadHistory(pool: Pool, conversationId: number) {
     .map(row => ({ role: row.sender === "customer" ? ("user" as const) : ("assistant" as const), content: row.content }));
 }
 
-async function resolveContent(input: WhatsAppInboundMessage): Promise<{ content: string; transcriptionFailed: boolean }> {
+async function resolveContent(input: WhatsAppInboundMessage, customerToken?: string): Promise<{ content: string; transcriptionFailed: boolean }> {
   if (!input.audioMediaId) return { content: input.content, transcriptionFailed: false };
   try {
-    const media = await fetchWhatsAppMediaUrl({ mediaId: input.audioMediaId });
-    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    // A customer who connected through Meta has their own token; a manually linked number keeps the platform token.
+    const media = await fetchWhatsAppMediaUrl({ mediaId: input.audioMediaId, ...(customerToken ? { accessToken: customerToken } : {}) });
+    const accessToken = customerToken || process.env.WHATSAPP_ACCESS_TOKEN;
     const result = await transcribeAudio({ audioUrl: media.url, authorizationHeader: accessToken ? `Bearer ${accessToken}` : undefined });
     if ("error" in result || !result.text.trim()) return { content: input.content, transcriptionFailed: true };
     return { content: result.text.trim(), transcriptionFailed: false };
@@ -115,7 +118,9 @@ export async function processIndependentWhatsAppMessage(message: WhatsAppInbound
   const agent = await getIndependentAgentInTenant(pool, integration.tenantId, integration.agentId);
   if (!agent || agent.status !== "active") return { accepted: false as const, reason: "inactive_agent" };
 
-  const { content, transcriptionFailed } = await resolveContent(message);
+  const customerToken = await getIndependentBusinessTokenForPhoneNumberId(pool, message.phoneNumberId);
+  const credential = customerToken ? { accessToken: customerToken } : {};
+  const { content, transcriptionFailed } = await resolveContent(message, customerToken);
   const conversation = await findOrCreateWhatsAppConversation(pool, integration, message);
   const history = await loadHistory(pool, conversation.id);
   await addIndependentConversationMessage(pool, conversation.id, "customer", content);
@@ -137,7 +142,7 @@ export async function processIndependentWhatsAppMessage(message: WhatsAppInbound
     const acknowledgement = escalationAcknowledgement(agent.language, content);
     await addIndependentConversationMessage(pool, conversation.id, "agent", acknowledgement);
     try {
-      await deps.send({ phoneNumberId: message.phoneNumberId, to: message.senderPhone, body: acknowledgement });
+      await deps.send({ phoneNumberId: message.phoneNumberId, to: message.senderPhone, body: acknowledgement, ...credential });
     } catch (error) {
       console.error("[Independent WhatsApp] Escalation acknowledgement failed", error instanceof Error ? error.name : "unknown");
     }
@@ -156,7 +161,7 @@ export async function processIndependentWhatsAppMessage(message: WhatsAppInbound
     reply = result.reply;
   }
   await addIndependentConversationMessage(pool, conversation.id, "agent", reply);
-  await deps.send({ phoneNumberId: message.phoneNumberId, to: message.senderPhone, body: reply });
+  await deps.send({ phoneNumberId: message.phoneNumberId, to: message.senderPhone, body: reply, ...credential });
   return { accepted: true as const, reply };
 }
 
@@ -215,4 +220,7 @@ export function registerIndependentWhatsAppRoutes(app: Express) {
     );
     return res.json({ ok: true, agentId: agent.id, phoneNumberId });
   });
+
+  // Self-serve connection through Meta Embedded Signup, connection status and template management.
+  registerIndependentEmbeddedWhatsAppRoutes(app);
 }

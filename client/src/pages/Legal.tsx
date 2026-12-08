@@ -1,9 +1,9 @@
-import { NEON_CONTACT_EMAIL } from "@shared/contact";
+import { NEON_CONTACT_EMAIL, NEON_DELETION_EMAIL } from "@shared/contact";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
 
-export type LegalDoc = "terms" | "privacy" | "refund";
+export type LegalDoc = "terms" | "privacy" | "refund" | "deletion";
 type Lang = "ar" | "en";
 type Section = { h?: string; p: string[] };
 
@@ -81,6 +81,25 @@ const DOCS: Record<LegalDoc, { title: Record<Lang, string>; body: Record<Lang, S
         { h: "How to request a refund", p: [`Email ${NEON_CONTACT_EMAIL} from your account email with the reason. We review the request and reply, and refunds go back to the original payment method.`] },
         { h: "Setup fee", p: ["The one-time full setup fee is non-refundable once work on your account has started."] },
         { h: "After the refund window", p: ["After the refund window, payments for elapsed periods are not refunded, and you can stop renewal at any time by contacting us."] },
+      ],
+    },
+  },
+  deletion: {
+    title: { ar: "طلب حذف البيانات", en: "Data Deletion Request" },
+    body: {
+      ar: [
+        { p: ["يمكنك في أي وقت طلب حذف حسابك وبياناتك من منصة Neon AI Agents، بما في ذلك البيانات التي وصلتنا عبر ربط رقم واتساب أو تسجيل الدخول عبر Meta."] },
+        { h: "كيف تطلب الحذف", p: [`أرسل رسالة إلى ${NEON_DELETION_EMAIL} من البريد المسجل في حسابك بعنوان «طلب حذف بيانات»، واذكر اسم مساحة العمل. إن لم يكن لديك حساب وكانت بياناتك وصلتنا عبر محادثة مع وكيل أحد عملائنا، فاذكر رقم هاتفك وسنبحث عنه.`] },
+        { h: "ماذا سنحذف", p: ["الحساب ومساحة العمل، والوكلاء وقاعدة المعرفة، والمحادثات والعملاء المحتملون، واعتمادات ربط واتساب المخزنة لدينا (وهي مشفّرة)."] },
+        { h: "المدة", p: ["ننفذ الطلب خلال 30 يوماً من التحقق من هويتك، وسنؤكد لك بالبريد عند الانتهاء. قد نحتفظ بما يلزمنا القانون بالاحتفاظ به (مثل سجلات الفوترة)."] },
+        { h: "من جهة Meta", p: ["يمكنك أيضاً إزالة وصول التطبيق من حسابك على Facebook: الإعدادات ← Business Integrations ← Neon AI Agents ← إزالة."] },
+      ],
+      en: [
+        { p: ["You can ask us at any time to delete your account and your data from Neon AI Agents, including data we received through a connected WhatsApp number or a Meta login."] },
+        { h: "How to request deletion", p: [`Email ${NEON_DELETION_EMAIL} from the address registered on your account with the subject "Data deletion request", and include your workspace name. If you have no account and your data reached us through a conversation with one of our customers' agents, include your phone number and we will look it up.`] },
+        { h: "What we delete", p: ["Your account and workspace, agents and knowledge base, conversations and leads, and the stored (encrypted) WhatsApp connection credentials."] },
+        { h: "Timing", p: ["We complete the request within 30 days of verifying your identity and confirm by email when done. We may keep what the law requires us to keep (for example billing records)."] },
+        { h: "On Meta's side", p: ["You can also remove the app's access from your Facebook account: Settings → Business Integrations → Neon AI Agents → Remove."] },
       ],
     },
   },
