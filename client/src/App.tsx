@@ -42,6 +42,7 @@ function AppRoutes() {
       <Route path="/terms">{() => <Legal doc="terms" />}</Route>
       <Route path="/privacy">{() => <Legal doc="privacy" />}</Route>
       <Route path="/refund">{() => <Legal doc="refund" />}</Route>
+      <Route path="/data-deletion">{() => <Legal doc="deletion" />}</Route>
       <Route path="/external" component={hasIndependentSupabaseBrowserConfig() ? IndependentOnboarding : IndependentStaging} />
       <Route path="/start" component={hasIndependentSupabaseBrowserConfig() ? IndependentStaging : Home} />
       <Route path="/agents" component={hasIndependentSupabaseBrowserConfig() ? IndependentStaging : Agents} />

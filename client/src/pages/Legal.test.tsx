@@ -33,4 +33,13 @@ describe("Legal pages", () => {
     const hrefs = Array.from(document.querySelectorAll("nav a")).map(link => link.getAttribute("href"));
     expect(hrefs).toEqual(["/terms", "/privacy", "/refund"]);
   });
+
+  it("explains how to request data deletion and gives the deletion email", () => {
+    render(<Legal doc="deletion" />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("طلب حذف البيانات");
+    expect(document.body.textContent).toContain("eng.aheilat@gmail.com");
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Data Deletion Request");
+    expect(document.body.textContent).toContain("30 days");
+  });
 });
