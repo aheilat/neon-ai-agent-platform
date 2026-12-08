@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { extractWhatsAppInboundMessages, verifyWhatsAppSignature, verifyWhatsAppWebhook } from "./whatsappService";
+import { extractWhatsAppInboundMessages, verifyWhatsAppSignature, verifyWhatsAppWebhook, webhookAppSecrets } from "./whatsappService";
 
 describe("WhatsApp Cloud API webhook helpers", () => {
   it("returns Meta's challenge only for a valid verification request", () => {
@@ -14,6 +14,22 @@ describe("WhatsApp Cloud API webhook helpers", () => {
     const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
     expect(verifyWhatsAppSignature(body, signature, secret)).toBe(true);
     expect(verifyWhatsAppSignature(body, "sha256=invalid", secret)).toBe(false);
+  });
+
+  it("accepts a signature made by any of several app secrets, and rejects all others", () => {
+    const body = Buffer.from('{"object":"whatsapp_business_account"}');
+    const sign = (secret: string) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+    expect(verifyWhatsAppSignature(body, sign("old-app"), ["new-app", "old-app"])).toBe(true);
+    expect(verifyWhatsAppSignature(body, sign("new-app"), ["new-app", "old-app"])).toBe(true);
+    expect(verifyWhatsAppSignature(body, sign("other-app"), ["new-app", "old-app"])).toBe(false);
+    expect(verifyWhatsAppSignature(body, sign("new-app"), [])).toBe(false);
+    expect(verifyWhatsAppSignature(body, undefined, ["new-app"])).toBe(false);
+  });
+
+  it("collects the main secret and the extra webhook secrets, ignoring blanks", () => {
+    expect(webhookAppSecrets({ WHATSAPP_APP_SECRET: "main", WHATSAPP_WEBHOOK_EXTRA_APP_SECRETS: " old , ,older " })).toEqual(["main", "old", "older"]);
+    expect(webhookAppSecrets({ WHATSAPP_WEBHOOK_EXTRA_APP_SECRETS: "old" })).toEqual(["old"]);
+    expect(webhookAppSecrets({})).toEqual([]);
   });
 
   it("extracts a customer message and preserves the channel phone number id", () => {
