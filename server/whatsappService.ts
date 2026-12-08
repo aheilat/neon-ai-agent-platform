@@ -24,14 +24,28 @@ export function verifyWhatsAppWebhook(query: MetaWebhookQuery, verifyToken: stri
   return challenge;
 }
 
-export function verifyWhatsAppSignature(rawBody: Buffer, signature: string | undefined, appSecret: string | undefined) {
-  if (!signature || !appSecret || !signature.startsWith("sha256=")) return false;
-  const expected = `sha256=${createHmac("sha256", appSecret).update(rawBody).digest("hex")}`;
-  try {
-    return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
-  } catch {
-    return false;
-  }
+/**
+ * Secrets that may sign an incoming webhook. A platform with more than one Meta app (for example the
+ * original app and a newer one) receives events signed by whichever app the number belongs to, so
+ * WHATSAPP_APP_SECRET plus any comma-separated WHATSAPP_WEBHOOK_EXTRA_APP_SECRETS are all accepted.
+ * Only WHATSAPP_APP_SECRET is used elsewhere (Embedded Signup token exchange).
+ */
+export function webhookAppSecrets(env: Record<string, string | undefined> = process.env): string[] {
+  const extra = (env.WHATSAPP_WEBHOOK_EXTRA_APP_SECRETS ?? "").split(",");
+  return [env.WHATSAPP_APP_SECRET ?? "", ...extra].map(secret => secret.trim()).filter(Boolean);
+}
+
+export function verifyWhatsAppSignature(rawBody: Buffer, signature: string | undefined, appSecret: string | string[] | undefined) {
+  const secrets = (Array.isArray(appSecret) ? appSecret : [appSecret]).filter((secret): secret is string => Boolean(secret));
+  if (!signature || !secrets.length || !signature.startsWith("sha256=")) return false;
+  return secrets.some(secret => {
+    const expected = `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
+    try {
+      return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+    } catch {
+      return false;
+    }
+  });
 }
 
 export function extractWhatsAppInboundMessages(payload: unknown): WhatsAppInboundMessage[] {

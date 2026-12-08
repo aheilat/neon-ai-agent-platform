@@ -5,6 +5,7 @@ import {
   fetchWhatsAppMediaUrl,
   sendWhatsAppText,
   verifyWhatsAppSignature,
+  webhookAppSecrets,
   verifyWhatsAppWebhook,
   type WhatsAppInboundMessage,
 } from "../whatsappService";
@@ -180,7 +181,7 @@ export function registerIndependentWhatsAppRoutes(app: Express) {
 
   app.post("/api/webhooks/whatsapp", express.raw({ type: "application/json", limit: "3mb" }), (req, res) => {
     const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
-    if (!verifyWhatsAppSignature(rawBody, req.get("x-hub-signature-256") || undefined, process.env.WHATSAPP_APP_SECRET)) {
+    if (!verifyWhatsAppSignature(rawBody, req.get("x-hub-signature-256") || undefined, webhookAppSecrets())) {
       console.warn("[Independent WhatsApp] Rejected event with an invalid signature");
       return res.status(401).json({ error: "Invalid WhatsApp signature" });
     }

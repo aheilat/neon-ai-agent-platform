@@ -8,7 +8,7 @@ import { getAgentBySyncTaskUid, getLastWebsiteSnapshot, createWebsiteSnapshot, u
 import { analyzeWebsite, detectAnalysisChanges } from "../websiteAnalyzer";
 import { isTemporaryLlmQuotaError, temporaryLlmQuotaResponse } from "../websiteSyncResilience";
 import { createContext } from "./context";
-import { extractWhatsAppInboundMessages, sendWhatsAppText, verifyWhatsAppSignature, verifyWhatsAppWebhook } from "../whatsappService";
+import { extractWhatsAppInboundMessages, sendWhatsAppText, verifyWhatsAppSignature, verifyWhatsAppWebhook, webhookAppSecrets } from "../whatsappService";
 import { processWhatsAppInboundMessage } from "../whatsappInbound";
 
 /**
@@ -35,7 +35,7 @@ export async function createNeonApp() {
   app.post("/api/webhooks/whatsapp", express.raw({ type: "application/json", limit: "3mb" }), (req, res) => {
     try {
       const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
-      if (!verifyWhatsAppSignature(rawBody, req.get("x-hub-signature-256") || undefined, process.env.WHATSAPP_APP_SECRET)) {
+      if (!verifyWhatsAppSignature(rawBody, req.get("x-hub-signature-256") || undefined, webhookAppSecrets())) {
         console.warn("[WhatsApp Webhook] Rejected event with an invalid signature");
         return res.status(401).json({ error: "Invalid WhatsApp signature" });
       }
