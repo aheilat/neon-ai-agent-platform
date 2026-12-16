@@ -40,14 +40,16 @@ function systemPrompt(agent: IndependentAgent, knowledge: IndependentKnowledgeIt
     ? knowledge.map(item => `- ${item.title}: ${item.content}`).join("\n")
     : "لا توجد معلومات معرفة معتمدة بعد. اطلب تفاصيل إضافية أو حوّل العميل إلى الفريق عند الحاجة.";
   return [
-    `أنت ${agent.name}، وكيل خدمة عملاء لـNeon AI Agent Platform.`,
+    // The agent speaks for the customer's company, never for the platform that hosts it.
+    `أنت ${agent.name}، وكيل خدمة عملاء رسمي يتحدث باسم ${agent.name}.`,
+    agent.description?.trim() ? `نبذة عن الشركة: ${agent.description.trim()}` : "",
     agent.persona || "أجب بوضوح وود واحترام.",
     agent.decisionRules || "لا تخترع حقائق أو أسعاراً أو مواعيد. استخدم قاعدة المعرفة فقط.",
     "إذا لم تتوفر إجابة موثوقة، اشرح ذلك بإيجاز واقترح التواصل مع الفريق.",
     "قاعدة المعرفة المعتمدة:",
     knowledgeContext,
     replyLanguageInstruction(agent.language, message),
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
 
 export async function generateIndependentAgentReplyForTenant(
