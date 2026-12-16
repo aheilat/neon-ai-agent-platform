@@ -34,6 +34,27 @@ describe("independent agent chat", () => {
     }));
   });
 
+  it("speaks as the customer's company and includes its description, never the hosting platform", async () => {
+    const deps = dependencies({
+      getAgent: vi.fn().mockResolvedValue({ ...agent, name: "Oman Drive", description: "  شركة مختصة بتأجير السيارات وخدمات النقل المبرد  " }),
+    });
+    await generateIndependentAgentReply("Bearer token", { agentId: 11, message: "مرحبا" }, deps);
+
+    const system = (deps.complete as ReturnType<typeof vi.fn>).mock.calls[0][0].system as string;
+    expect(system).toContain("أنت Oman Drive");
+    expect(system).toContain("نبذة عن الشركة: شركة مختصة بتأجير السيارات وخدمات النقل المبرد");
+    expect(system).not.toContain("Neon AI Agent Platform");
+  });
+
+  it("omits the company line when the agent has no description", async () => {
+    const deps = dependencies();
+    await generateIndependentAgentReply("Bearer token", { agentId: 11, message: "مرحبا" }, deps);
+
+    const system = (deps.complete as ReturnType<typeof vi.fn>).mock.calls[0][0].system as string;
+    expect(system).not.toContain("نبذة عن الشركة");
+    expect(system).not.toMatch(/\n\n\n/);
+  });
+
   it("does not call Claude when no authenticated independent session exists", async () => {
     const deps = dependencies({ createContext: vi.fn().mockResolvedValue({ identity: undefined, user: undefined, workspace: undefined }) });
     const result = await generateIndependentAgentReply(undefined, { agentId: 11, message: "مرحبا" }, deps);
