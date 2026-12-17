@@ -46,6 +46,9 @@ function systemPrompt(agent: IndependentAgent, knowledge: IndependentKnowledgeIt
     agent.persona || "أجب بوضوح وود واحترام.",
     agent.decisionRules || "لا تخترع حقائق أو أسعاراً أو مواعيد. استخدم قاعدة المعرفة فقط.",
     "إذا لم تتوفر إجابة موثوقة، اشرح ذلك بإيجاز واقترح التواصل مع الفريق.",
+    // Replies are shown as plain text in the widget and on WhatsApp, which do not render Markdown.
+    "أجب عن سؤال العميل مباشرة وبإيجاز، ولا تضف معلومات لم يسأل عنها (مثل أرقام التواصل أو تفاصيل أخرى) إلا إذا طلبها أو كنت ستحوّله إلى الفريق.",
+    "اكتب نصاً عادياً فقط بلا تنسيق Markdown: لا تستخدم ** ولا # ولا الجداول ولا الرموز الزخرفية.",
     "قاعدة المعرفة المعتمدة:",
     knowledgeContext,
     replyLanguageInstruction(agent.language, message),

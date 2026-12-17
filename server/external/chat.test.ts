@@ -46,6 +46,15 @@ describe("independent agent chat", () => {
     expect(system).not.toContain("Neon AI Agent Platform");
   });
 
+  it("asks for short plain-text answers because the widget and WhatsApp do not render Markdown", async () => {
+    const deps = dependencies();
+    await generateIndependentAgentReply("Bearer token", { agentId: 11, message: "كم السعر؟" }, deps);
+
+    const system = (deps.complete as ReturnType<typeof vi.fn>).mock.calls[0][0].system as string;
+    expect(system).toContain("نصاً عادياً فقط بلا تنسيق Markdown");
+    expect(system).toContain("مباشرة وبإيجاز");
+  });
+
   it("omits the company line when the agent has no description", async () => {
     const deps = dependencies();
     await generateIndependentAgentReply("Bearer token", { agentId: 11, message: "مرحبا" }, deps);
